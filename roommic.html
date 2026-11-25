@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Room Mic</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#14171c;--muted:#5d6673;--accent:#1f6feb;--ok:#1a7f37;--warn:#b35900;--bad:#cf222e;--line:#d8dde3}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1117;--card:#161b22;--fg:#e6edf3;--muted:#8b949e;--accent:#4493f8;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--line:#30363d}}
+:root[data-theme="dark"]{--bg:#0d1117;--card:#161b22;--fg:#e6edf3;--muted:#8b949e;--accent:#4493f8;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--line:#30363d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:560px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:22px;margin:4px 0 4px}
+p.sub{color:var(--muted);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+ol{padding-left:20px;margin:6px 0}li{margin:4px 0}
+label{display:flex;justify-content:space-between;align-items:center;gap:12px}
+select{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+button{font:inherit;font-weight:600;width:100%;padding:14px;border-radius:12px;border:0;background:var(--accent);color:#fff;margin-top:10px}
+button.secondary{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+button:disabled{opacity:.45}
+.big{font-size:40px;font-variant-numeric:tabular-nums;font-weight:700;text-align:center;margin:6px 0}
+.meter{height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+.meter>i{display:block;height:100%;width:0;background:var(--ok);transition:width .1s}
+#status{white-space:pre-wrap;font-size:14px;color:var(--muted)}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+canvas{width:100%;height:220px;display:block}
+textarea{width:100%;height:90px;font:12px ui-monospace,Menlo,monospace;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Room Mic</h1>
+<p class="sub">Uses this phone as a measurement mic for the PC's speaker sweeps. Everything is processed on the phone; nothing is uploaded.</p>
+
+<div class="card">
+<ol>
+<li>On the PC run <b>Measure-WithPhone.ps1</b> (same number of positions as below), but don't press Enter yet.</li>
+<li>Tap <b>Start recording</b> here, allow the microphone.</li>
+<li>Press Enter on the PC. Hold the phone where your head goes, <b>bottom mic</b> pointed at the speakers, arm's length from your body.</li>
+<li>When the PC says <i>move</i>, shift the phone 20–30&nbsp;cm and hold still again.</li>
+<li>When the PC says it's done, tap <b>Stop &amp; analyse</b>, then send the results.</li>
+</ol>
+<label>Positions <select id="npos"><option>3</option><option selected>5</option><option>7</option></select></label>
+</div>
+
+<div class="card">
+<div class="big" id="clock">0:00</div>
+<div class="meter"><i id="lvl"></i></div>
+<button id="start">Start recording</button>
+<button id="stop" class="secondary" disabled>Stop &amp; analyse</button>
+<div id="status" style="margin-top:10px"></div>
+</div>
+
+<div class="card hidden" id="results">
+<canvas id="plot" width="1000" height="440"></canvas>
+<div id="summary" style="margin:8px 0;font-size:14px"></div>
+<button id="email">Email results to myself</button>
+<button id="share" class="secondary">Share…</button>
+<button id="copy" class="secondary">Copy results</button>
+<textarea id="data" readonly></textarea>
+</div>
+</main>
+
+<script>
+"use strict";
+const F1 = 10, F2 = 22000, T = 6, FADE = 0.05, NFFT_IR = 1 << 17;
+const $ = id => document.getElementById(id);
+let ctx, stream, proc, chunks = [], recLen = 0, sr = 48000, t0 = 0, timer, wake;
+
+function status(msg, cls) { const s = $("status"); s.textContent = msg; s.className = cls || ""; }
+
+// ---------------- signal design (must match scripts/measure_room.py make_sweep) ----------------
+function makeInverse(rate) {
+  const n = Math.round(T * rate), R = Math.log(F2 / F1), nf = Math.round(FADE * rate);
+  const s = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    let v = Math.sin(2 * Math.PI * F1 * T / R * (Math.exp(t * R / T) - 1));
+    if (i < nf) v *= 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (2 * nf - 1));
+    else if (i >= n - nf) v *= 0.5 - 0.5 * Math.cos(2 * Math.PI * (nf + i - (n - nf)) / (2 * nf - 1));
+    s[i] = v;
+  }
+  const inv = new Float64Array(n);
+  for (let i = 0; i < n; i++) inv[i] = s[n - 1 - i] * Math.exp(-(i / rate) * R / T);
+  return inv;
+}
+
+// ---------------- FFT ----------------
+const twCache = {};
+function fft(re, im, inverse) {
+  const n = re.length;
+  let tw = twCache[n];
+  if (!tw) { tw = { c: new Float64Array(n / 2), s: new Float64Array(n / 2) };
+    for (let k = 0; k < n / 2; k++) { tw.c[k] = Math.cos(2 * Math.PI * k / n); tw.s[k] = -Math.sin(2 * Math.PI * k / n); }
+    twCache[n] = tw; }
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  const sg = inverse ? -1 : 1;
+  for (let len = 2; len <= n; len <<= 1) {
+    const half = len >> 1, step = n / len;
+    for (let i = 0; i < n; i += len) for (let k = 0; k < half; k++) {
+      const wr = tw.c[k * step], wi = sg * tw.s[k * step], a = i + k, b = a + half;
+      const xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+      re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+    }
+  }
+  if (inverse) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+}
+
+// overlap-add linear convolution
+function convolve(x, h) {
+  const M = h.length, L = 1 << Math.ceil(Math.log2(M * 4)), B = L - M + 1;
+  const y = new Float32Array(x.length + M - 1);
+  const Hr = new Float64Array(L), Hi = new Float64Array(L); Hr.set(h); fft(Hr, Hi, false);
+  const re = new Float64Array(L), im = new Float64Array(L);
+  for (let s = 0; s < x.length; s += B) {
+    re.fill(0); im.fill(0);
+    const e = Math.min(s + B, x.length); for (let i = s; i < e; i++) re[i - s] = x[i];
+    fft(re, im, false);
+    for (let k = 0; k < L; k++) { const r = re[k] * Hr[k] - im[k] * Hi[k]; im[k] = re[k] * Hi[k] + im[k] * Hr[k]; re[k] = r; }
+    fft(re, im, true);
+    const lim = Math.min(L, y.length - s); for (let i = 0; i < lim; i++) y[s + i] += re[i];
+  }
+  return y;
+}
+
+// ---------------- analysis ----------------
+const GRID = Array.from({ length: 250 }, (_, i) => 15 * Math.pow(2, i / 24));
+
+function findPeaks(y, count, rate) {
+  const blk = 480, nb = Math.ceil(y.length / blk), env = new Float32Array(nb);
+  for (let b = 0; b < nb; b++) { let m = 0; const e = Math.min(y.length, (b + 1) * blk); for (let i = b * blk; i < e; i++) { const a = Math.abs(y[i]); if (a > m) m = a; } env[b] = m; }
+  const excl = Math.round(3 * rate / blk), out = [];
+  for (let c = 0; c < count; c++) {
+    let bi = 0; for (let b = 1; b < nb; b++) if (env[b] > env[bi]) bi = b;
+    if (env[bi] <= 0) break;
+    let pi = bi * blk; const e = Math.min(y.length, (bi + 1) * blk);
+    for (let i = bi * blk; i < e; i++) if (Math.abs(y[i]) > Math.abs(y[pi])) pi = i;
+    out.push({ idx: pi, amp: Math.abs(y[pi]) });
+    for (let b = Math.max(0, bi - excl); b < Math.min(nb, bi + excl); b++) env[b] = 0;
+  }
+  return out.sort((a, b) => a.idx - b.idx);
+}
+
+function irPower(y, pk, rate) {
+  const a = Math.max(0, pk - Math.round(0.005 * rate)), b = Math.min(y.length, pk + Math.round(0.5 * rate));
+  const seg = new Float64Array(NFFT_IR), len = b - a, n = Math.floor(len / 5);
+  for (let i = 0; i < len; i++) seg[i] = y[a + i];
+  for (let j = 0; j < n; j++) seg[len - n + j] *= 0.5 - 0.5 * Math.cos(2 * Math.PI * (n + j) / (2 * n - 1));
+  const im = new Float64Array(NFFT_IR); fft(seg, im, false);
+  const p = new Float64Array(NFFT_IR / 2 + 1); for (let k = 0; k < p.length; k++) p[k] = seg[k] * seg[k] + im[k] * im[k];
+  return p;
+}
+
+function smoothToGrid(p, rate) {
+  const df = rate / NFFT_IR, cs = new Float64Array(p.length + 1);
+  for (let k = 0; k < p.length; k++) cs[k + 1] = cs[k] + p[k];
+  const idx = f => Math.min(p.length, Math.max(0, Math.ceil(f / df - 1e-9)));
+  return GRID.map(fc => {
+    const N = fc < 300 ? 12 : fc < 1000 ? 6 : 3;
+    const lo = idx(fc * Math.pow(2, -1 / (2 * N))); let hi = idx(fc * Math.pow(2, 1 / (2 * N))); hi = Math.max(hi, lo + 1);
+    return 10 * Math.log10((cs[hi] - cs[lo]) / (hi - lo) + 1e-20);
+  });
+}
+
+function rmsRange(y, a, b) { a = Math.max(0, a); b = Math.min(y.length, b); let s = 0; for (let i = a; i < b; i++) s += y[i] * y[i]; return Math.sqrt(s / Math.max(1, b - a)); }
+
+function analyse(x, rate, npos) {
+  let pk = 0; for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > pk) pk = a; }
+  const peakDb = 20 * Math.log10(pk + 1e-12);
+  const y = convolve(x, makeInverse(rate));
+  const peaks = findPeaks(y, 2 * npos, rate);
+  if (peaks.length < 2 * npos) throw new Error(`Found ${peaks.length} sweeps, expected ${2 * npos}. Was the recording running the whole time?`);
+  const maxAmp = Math.max(...peaks.map(p => p.amp));
+  const weak = peaks.filter(p => p.amp < maxAmp * 0.1).length;
+  const acc = { L: null, R: null }, snr = [];
+  peaks.forEach((p, i) => {
+    const ch = i % 2 === 0 ? "L" : "R";
+    const pw = irPower(y, p.idx, rate);
+    if (!acc[ch]) acc[ch] = new Float64Array(pw.length);
+    for (let k = 0; k < pw.length; k++) acc[ch][k] += pw[k] / npos;
+    const noise = rmsRange(y, p.idx - Math.round(2.5 * rate), p.idx - Math.round(1.0 * rate));
+    snr.push(20 * Math.log10(p.amp / (noise + 1e-20)));
+  });
+  return { L: smoothToGrid(acc.L, rate), R: smoothToGrid(acc.R, rate), peakDb, snr: Math.min(...snr), weak };
+}
+
+// ---------------- UI ----------------
+function encode(res, npos, rate) {
+  const enc = a => a.map(v => Math.round(v * 10)).join(",");
+  return `BSM1;sr=${rate};n=${npos};grid=15*2^(i/24)x250;snr=${res.snr.toFixed(0)};pk=${res.peakDb.toFixed(1)};L=${enc(res.L)};R=${enc(res.R)}`;
+}
+
+function draw(res) {
+  const c = $("plot"), g = c.getContext("2d"), W = c.width, H = c.height, css = getComputedStyle(document.documentElement);
+  g.clearRect(0, 0, W, H);
+  const fx = f => (Math.log2(f / 20) / Math.log2(20000 / 20)) * (W - 60) + 50;
+  const band = GRID.map((f, i) => f >= 300 && f <= 3000 ? i : -1).filter(i => i >= 0);
+  const ref = a => band.reduce((s, i) => s + a[i], 0) / band.length;
+  const fy = v => H / 2 - v * (H / 50) - 10;
+  g.strokeStyle = css.getPropertyValue("--line"); g.fillStyle = css.getPropertyValue("--muted"); g.font = "22px sans-serif"; g.lineWidth = 1;
+  [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].forEach(f => { g.beginPath(); g.moveTo(fx(f), 0); g.lineTo(fx(f), H - 30); g.stroke(); g.fillText(f >= 1000 ? f / 1000 + "k" : f, fx(f) - 12, H - 6); });
+  [-20, -10, 0, 10].forEach(v => { g.beginPath(); g.moveTo(50, fy(v)); g.lineTo(W, fy(v)); g.stroke(); g.fillText(v, 4, fy(v) + 7); });
+  [["L", "--accent"], ["R", "--warn"]].forEach(([ch, col]) => {
+    const r = ref(res[ch]); g.strokeStyle = css.getPropertyValue(col); g.lineWidth = 3; g.beginPath();
+    GRID.forEach((f, i) => { if (f < 20) return; const X = fx(f), Y = fy(res[ch][i] - r); i && GRID[i - 1] >= 20 ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.stroke();
+  });
+  g.fillStyle = css.getPropertyValue("--accent"); g.fillText("L", W - 60, 30); g.fillStyle = css.getPropertyValue("--warn"); g.fillText("R", W - 30, 30);
+}
+
+function show(res, npos, rate) {
+  $("results").classList.remove("hidden");
+  draw(res);
+  const msgs = [];
+  msgs.push(res.snr >= 40 ? `<span class="ok">Signal-to-noise ${res.snr.toFixed(0)} dB — good.</span>` : `<span class="warn">Signal-to-noise only ${res.snr.toFixed(0)} dB. Turn the mixer up a little or quieten the room and redo it.</span>`);
+  if (res.peakDb > -1) msgs.push(`<span class="bad">The phone mic clipped (peak ${res.peakDb.toFixed(1)} dBFS). Lower the volume and redo it.</span>`);
+  if (res.weak) msgs.push(`<span class="warn">${res.weak} sweep(s) were much quieter than the rest — maybe a speaker didn't play.</span>`);
+  $("summary").innerHTML = msgs.join("<br>");
+  $("data").value = encode(res, npos, rate);
+}
+
+$("start").onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+  } catch (e) { status("Microphone blocked: " + e.message, "bad"); return; }
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.resume(); sr = ctx.sampleRate;
+  if (sr < 44100) { status(`Sample rate ${sr} Hz is too low for this.`, "bad"); return; }
+  const src = ctx.createMediaStreamSource(stream);
+  proc = ctx.createScriptProcessor(4096, 1, 1);
+  const mute = ctx.createGain(); mute.gain.value = 0;
+  chunks = []; recLen = 0;
+  proc.onaudioprocess = e => {
+    const d = new Float32Array(e.inputBuffer.getChannelData(0)); chunks.push(d); recLen += d.length;
+    let m = 0; for (let i = 0; i < d.length; i++) m = Math.max(m, Math.abs(d[i]));
+    const db = 20 * Math.log10(m + 1e-9); const el = $("lvl");
+    el.style.width = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + "%";
+    el.style.background = db > -1 ? "var(--bad)" : db > -6 ? "var(--warn)" : "var(--ok)";
+  };
+  src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+  try { wake = await navigator.wakeLock?.request("screen"); } catch (_) {}
+  t0 = Date.now();
+  timer = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $("clock").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }, 250);
+  $("start").disabled = true; $("stop").disabled = false; $("results").classList.add("hidden");
+  status(`Recording at ${sr} Hz. Now press Enter on the PC.`);
+};
+
+$("stop").onclick = async () => {
+  clearInterval(timer); proc.disconnect(); stream.getTracks().forEach(t => t.stop()); await ctx.close(); try { await wake?.release(); } catch (_) {}
+  $("stop").disabled = true; $("start").disabled = false;
+  status("Analysing… (a few seconds)");
+  await new Promise(r => setTimeout(r, 50));
+  const x = new Float32Array(recLen); let o = 0; chunks.forEach(c => { x.set(c, o); o += c.length; }); chunks = [];
+  try { const n = +$("npos").value; const res = analyse(x, sr, n); show(res, n, sr); status("Done. Send the results to the PC with one of the buttons below.", "ok"); }
+  catch (e) { status(e.message, "bad"); }
+};
+
+$("email").onclick = () => {
+  const body = "Better Sound phone measurement. Leave this line intact:\n\n" + $("data").value + "\n";
+  location.href = "mailto:?subject=" + encodeURIComponent("BetterSound room measurement") + "&body=" + encodeURIComponent(body);
+};
+$("share").onclick = async () => { try { await navigator.share({ title: "BetterSound room measurement", text: $("data").value }); } catch (_) {} };
+$("copy").onclick = async () => { try { await navigator.clipboard.writeText($("data").value); status("Copied.", "ok"); } catch (_) { $("data").select(); } };
+if (!navigator.share) $("share").classList.add("hidden");
+
+// Self-test (no mic): ?selftest simulates a room and runs the same analysis.
+if (location.search.includes("selftest")) (async () => {
+  const rate = 48000, n = 2, inv = makeInverse(rate), len = inv.length;
+  const sweep = new Float64Array(len); for (let i = 0; i < len; i++) sweep[i] = inv[len - 1 - i] / Math.exp(-((len - 1 - i) / rate) * Math.log(F2 / F1) / T);
+  const biq = (fc, g, q) => { const A = Math.pow(10, g / 40), w = 2 * Math.PI * fc / rate, al = Math.sin(w) / (2 * q);
+    const b = [1 + al * A, -2 * Math.cos(w), 1 - al * A], a = [1 + al / A, -2 * Math.cos(w), 1 - al / A]; return { b: b.map(v => v / a[0]), a: a.map(v => v / a[0]) }; };
+  const filt = (x, { b, a }) => { const y = new Float64Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < x.length; i++) { const v = b[0] * x[i] + b[1] * x1 + b[2] * x2 - a[1] * y1 - a[2] * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v; } return y; };
+  const total = Math.round(rate * (2 + n * 22)), rec = new Float32Array(total);
+  let pos = 2 * rate;
+  for (let p = 0; p < n; p++) for (const ch of ["L", "R"]) {
+    let s = sweep.map(v => v * 0.1);
+    s = filt(s, biq(63, 9, 6)); s = filt(s, biq(140, -6, 4)); s = filt(s, biq(2000, 3, 1));
+    for (let i = 0; i < s.length; i++) rec[pos + i] += s[i];
+    pos += ch === "L" ? 8 * rate : 14 * rate;
+  }
+  for (let i = 0; i < total; i++) rec[i] += (Math.random() - 0.5) * 1e-4;
+  $("npos").value = String(n); const t = performance.now();
+  const res = analyse(rec, rate, n); show(res, n, rate);
+  status(`Self-test done in ${Math.round(performance.now() - t)} ms.`, "ok");
+  window.__selftest = res;
+})();
+</script>
+</body>
+</html>
