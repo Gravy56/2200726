@@ -72,6 +72,8 @@
     setTimeout(function () { el.removeAttribute('data-reveal'); }, 900 + (parseInt(el.style.getPropertyValue('--d'), 10) || 0));
   }
   if ('IntersectionObserver' in window && !reduceMotion.matches) {
+    // Hide sections only once this script is running, so a failed load never leaves them invisible
+    document.documentElement.classList.add('reveal-on');
     var revealIO = new IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {
         if (!entry.isIntersecting) return;
@@ -394,11 +396,21 @@
     });
 
     // Submission. Set data-endpoint on the form (e.g. a Formspree URL) to go live.
+    var isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || location.protocol === 'file:';
+    var notConnected = !form.getAttribute('data-endpoint') && !isLocal;
+    if (notConnected) {
+      // Say so before anyone starts typing
+      var notice = document.createElement('p');
+      notice.className = 'form__error';
+      notice.textContent = 'Sign-ups aren’t switched on yet. Please check back soon.';
+      form.insertBefore(notice, form.firstChild);
+      submitBtn.disabled = true;
+    }
+
     function send(payload) {
       var endpoint = form.getAttribute('data-endpoint');
       if (!endpoint) {
-        var local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || location.protocol === 'file:';
-        if (!local) return Promise.reject(Object.assign(new Error('No form endpoint configured'), { notConnected: true }));
+        if (!isLocal) return Promise.reject(Object.assign(new Error('No form endpoint configured'), { notConnected: true }));
         return new Promise(function (resolve) {
           setTimeout(function () {
             console.info('[The Table] Demo mode: no form endpoint set. Payload:', payload);
