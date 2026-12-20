@@ -1,5 +1,5 @@
 /* ==========================================================================
-   The Table — page interactions
+   The Table: page interactions
    Nav, scroll reveals, 60-minute clock, role-aware interest form, FAQ.
    ========================================================================== */
 (function () {
@@ -196,19 +196,17 @@
       messagePh: 'e.g. Why does the late bus stop running in November?',
       submit: 'Join the pilot',
       next: [
-        'We email you the date, room, and topics for the next forum at AITE.',
-        'Show up after the last bell. Bring a friend; there’s food.',
-        'Ask out loud, on a card, or by QR. Then watch for the recap.'
+        'We email you the date and room for the next forum at AITE.',
+        'Show up after the last bell. Bring a friend if you want; there’s food.'
       ],
       successTitle: 'You’re at the table.',
-      successBody: 'We’ll email you the date, room, and topics for the next forum. Bring a friend. There’s food.'
+      successBody: 'We’ll email you the date and room for the next forum. Bring a friend if you like. There’s food.'
     },
     anon: {
       submit: 'Submit anonymously',
       next: [
-        'Your question goes into the pile with no name attached.',
-        'A student moderator may read it aloud at an upcoming forum.',
-        'The answer shows up in that forum’s written recap.'
+        'Your question goes in with no name attached.',
+        'If a moderator reads it aloud, the answer goes in that forum’s written recap.'
       ],
       successTitle: 'Question received.',
       successBody: 'No name attached. A student moderator may read it aloud at an upcoming forum, and the answer will show up in the recap.'
@@ -217,26 +215,25 @@
       affiliation: 'Your office & town',
       affiliationPh: 'e.g. Board of Representatives, Stamford',
       message: 'What are you working on that students should weigh in on?',
-      messagePh: 'e.g. Parks budget, transit, youth employment…',
+      messagePh: 'e.g. the parks budget, bus routes…',
       submit: 'Accept the invite',
       next: [
         'A student organizer follows up with proposed dates.',
-        'You get the run-of-show and the topics students are bringing.',
-        'Sixty minutes, then a written recap of what was discussed.'
+        'Before the forum, you get the run-of-show and the topics students plan to raise.',
+        'Afterward, a written recap lists what was discussed and what you agreed to look into.'
       ],
       successTitle: 'Thank you. Your seat is saved.',
-      successBody: 'A student organizer will follow up with proposed dates, the run-of-show, and the topics students are bringing.'
+      successBody: 'A student organizer will follow up with dates and the topics students plan to raise.'
     },
     chapter: {
       affiliation: 'School & town',
       affiliationPh: 'e.g. Norwalk High School, Norwalk',
       message: 'Tell us about your team (or just you)',
-      messagePh: 'Who’s involved, which officials you’d invite, what your town is talking about…',
+      messagePh: 'Who’s involved and which officials you’d want to invite…',
       submit: 'Request the toolkit',
       next: [
         'We send you the Chapter-in-a-Box toolkit.',
-        'We set up a quick call to plan your first forum.',
-        'You run it, and your chapter joins the county roadmap.'
+        'We set up a call to plan your first forum, and your town goes on the county roadmap.'
       ],
       successTitle: 'Request received.',
       successBody: 'We’ll send the Chapter-in-a-Box toolkit and set up a call to plan your first forum.'
@@ -400,6 +397,8 @@
     function send(payload) {
       var endpoint = form.getAttribute('data-endpoint');
       if (!endpoint) {
+        var local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || location.protocol === 'file:';
+        if (!local) return Promise.reject(Object.assign(new Error('No form endpoint configured'), { notConnected: true }));
         return new Promise(function (resolve) {
           setTimeout(function () {
             console.info('[The Table] Demo mode: no form endpoint set. Payload:', payload);
@@ -470,7 +469,9 @@
       }).catch(function (err) {
         console.error(err);
         setLoading(false);
-        formError.textContent = 'Something went wrong sending that. Check your connection and try again.';
+        formError.textContent = err && err.notConnected
+          ? 'Sign-ups aren’t switched on yet, so this didn’t send. Please check back soon.'
+          : 'Something went wrong sending that. Check your connection and try again.';
       });
     });
 

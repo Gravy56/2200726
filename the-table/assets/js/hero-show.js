@@ -1,5 +1,5 @@
 /* ==========================================================================
-   The Table — Hero "show"
+   The Table: hero "show"
    A short, looping WebGL particle film in eight scenes. Each scene is drawn
    to an offscreen 2D canvas, sampled into N target points, and the GPU morphs
    every particle from the previous scene to the next with a staggered,
@@ -57,7 +57,7 @@
   var SCENES = [
     {
       title: 'The Room',
-      caption: 'City Hall, 7:00 PM. Seven officials at the dais. Three minutes at the mic.',
+      caption: 'Government Center, evening session. Public comment, one speaker at a time.',
       draw: function (ctx) {
         ctx.fillStyle = INK;
         // dais + seven officials
@@ -79,10 +79,10 @@
     },
     {
       title: 'The Schedule',
-      caption: 'Tuesday, 7 PM: right on top of practice, shifts, and homework.',
+      caption: 'Evening meetings land right on top of practice and part-time jobs.',
       draw: function (ctx) {
         text(ctx, '7:00', 400, 236, '850 240px ' + SERIF, INK);
-        text(ctx, 'PM · TUESDAY', 400, 442, 'italic 700 84px ' + SERIF, ACC);
+        text(ctx, 'PM · WEEKNIGHTS', 400, 442, 'italic 700 84px ' + SERIF, ACC);
       }
     },
     {
@@ -114,7 +114,7 @@
     },
     {
       title: 'The Table',
-      caption: 'After the last bell. Students run the room. Officials take a seat.',
+      caption: 'After the last bell, students run the room and officials take a seat.',
       draw: function (ctx) {
         var cx = 400, cy = 300;
         ctx.globalAlpha = 0.05; ctx.fillStyle = INK;
@@ -135,7 +135,7 @@
     },
     {
       title: 'The Proposals',
-      caption: 'Real proposals, on index cards or by QR: late buses, park hours, a student seat on the board.',
+      caption: 'Real proposals, on index cards or by QR: late buses, park hours.',
       draw: function (ctx) {
         var cards = [[250, 318, -0.18], [400, 292, 0], [550, 318, 0.18]];
         cards.forEach(function (c, idx) {
@@ -174,7 +174,7 @@
     },
     {
       title: 'The Table',
-      caption: 'The Table. Fairfield County Youth Forums. Launching in Stamford, 2027.',
+      caption: 'Fairfield County Youth Forums, launching in Stamford in 2027.',
       draw: function (ctx) {
         text(ctx, 'The Table', 400, 240, '850 150px ' + SERIF, INK);
         ctx.fillStyle = ACC;

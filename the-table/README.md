@@ -27,7 +27,7 @@ Upload the folder as-is to GitHub Pages, Netlify, Vercel, Cloudflare Pages, or a
 
 ## Connect the interest form
 
-The form runs in demo mode until you give it an endpoint: it validates, shows the confirmation, and logs the payload to the browser console.
+Until you give the form an endpoint, it only pretends to submit on a local preview (localhost, 127.0.0.1 or a file:// page), where it shows the confirmation and logs the payload to the console. On any real host it tells the visitor that sign-ups aren't switched on yet, so nobody gets a confirmation for a message that went nowhere.
 
 **Formspree (easiest).** Create a form at formspree.io, then set the endpoint on the `<form>` in `index.html`:
 
@@ -53,6 +53,11 @@ The show pauses offscreen and in background tabs, has a pause button and clickab
 
 ## Before launch, verify
 
-- The FCCF FAQ answer describes support in general terms (materials, food, toolkit). Confirm the wording matches the actual agreement.
+- The FCCF FAQ answer only says the foundation is backing the launch. Add specifics once they're confirmed.
 - "There's food" appears in a few places. Make sure that's a promise the pilot can keep.
 - Ticker topics (late buses, park hours, etc.) are illustrative examples, not confirmed agenda items.
+- The hero's schedule scene shows 7:00 PM as an illustration of evening meetings. Swap in a real meeting time if you want it to be literal.
+
+## Search and sharing
+
+`index.html` carries a canonical URL, Open Graph and Twitter tags pointing at `assets/img/og.png` (1200×630), and JSON-LD for the organization and the FAQ. All of them use `https://gravy56.github.io/2200726/the-table/`. If the site moves to its own domain, update those URLs in the `<head>`. The FAQ JSON-LD copies the FAQ text, so edit both together.
