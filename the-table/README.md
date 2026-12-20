@@ -47,7 +47,7 @@ A hidden honeypot field (`website`) quietly drops most bot submissions.
 
 ## Editing the hero show
 
-Each scene in `assets/js/hero-show.js` is an entry in the `SCENES` array with a `title`, a `caption`, and a `draw(ctx)` function that paints onto an 800×600 canvas. Paint in black (`INK`) for cream particles and pure red (`ACC`) for gold particles; the script samples the pixels and the GPU morphs between scenes. `HOLD` and `TRANSITION` set the pacing.
+Each scene in `assets/js/hero-show.js` is an entry in the `SCENES` array with a `title`, a `caption`, and a `draw(ctx)` function that paints onto an 800×600 canvas. Paint in black (`INK`) for paper-white particles and pure red (`ACC`) for vermilion particles; the script samples the pixels and the GPU morphs between scenes. `HOLD` and `TRANSITION` set the pacing.
 
 The show pauses offscreen and in background tabs, has a pause button and clickable scene markers, and starts paused on the round-table scene for visitors who prefer reduced motion. Without WebGL it falls back to a static SVG.
 

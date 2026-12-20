@@ -29,10 +29,10 @@
   var INK = '#000', ACC = '#f00';
 
   // Particle palette on the dark stage
-  var C_INK = [1.0, 0.957, 0.863];     // cream #FFF4DC
-  var C_ACC = [0.996, 0.820, 0.0];     // flag gold #FED100
-  var C_GRN = [0.0, 0.608, 0.227];     // flag green #009B3A (sprinkled into cream)
-  var C_BG = [0.051, 0.051, 0.043];    // #0D0D0B
+  var C_INK = [0.969, 0.961, 0.941];   // paper #F7F5F0
+  var C_ACC = [0.933, 0.416, 0.298];   // vermilion, brightened for the dark stage #EE6A4C
+  var C_GRN = [0.949, 0.714, 0.188];   // saffron #F2B630, sprinkled into the paper particles
+  var C_BG = [0.067, 0.075, 0.082];    // ink #111315
 
   /* ---------- Drawing helpers (scene space: 800 × 600) ---------- */
   function rr(ctx, x, y, w, h, r) {
@@ -50,8 +50,8 @@
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(str, x, y);
   }
-  var POSTER = 'Anton, Impact, "Arial Narrow", sans-serif';
-  var MONO = '"Space Mono", ui-monospace, monospace';
+  var SERIF = 'Fraunces, Georgia, serif';
+  var SANS = 'Inter, system-ui, sans-serif';
 
   /* ---------- The script ---------- */
   var SCENES = [
@@ -81,16 +81,16 @@
       title: 'The Schedule',
       caption: 'Tuesday, 7 PM: right on top of practice, shifts, and homework.',
       draw: function (ctx) {
-        text(ctx, '7:00', 400, 240, '400 290px ' + POSTER, INK);
-        text(ctx, 'PM · TUESDAY', 400, 458, '400 92px ' + POSTER, ACC);
+        text(ctx, '7:00', 400, 236, '850 240px ' + SERIF, INK);
+        text(ctx, 'PM · TUESDAY', 400, 442, 'italic 700 84px ' + SERIF, ACC);
       }
     },
     {
       title: 'The Language',
       caption: '“Motion to table item 4(b), pending referral to committee.” Translation: not tonight.',
       draw: function (ctx) {
-        text(ctx, '§4-112(b)', 400, 226, '700 124px ' + MONO, INK);
-        text(ctx, 'MOTION TO TABLE', 400, 400, '400 104px ' + POSTER, ACC);
+        text(ctx, '§4-112(b)', 400, 226, 'italic 600 150px ' + SERIF, INK);
+        text(ctx, 'MOTION TO TABLE', 400, 396, '900 70px ' + SANS, ACC);
       }
     },
     {
@@ -117,7 +117,7 @@
       caption: 'After the last bell. Students run the room. Officials take a seat.',
       draw: function (ctx) {
         var cx = 400, cy = 300;
-        ctx.globalAlpha = 0.1; ctx.fillStyle = INK;
+        ctx.globalAlpha = 0.05; ctx.fillStyle = INK;
         circle(ctx, cx, cy, 124); ctx.fill();
         ctx.globalAlpha = 1; ctx.strokeStyle = INK; ctx.lineWidth = 10;
         circle(ctx, cx, cy, 124); ctx.stroke();
@@ -176,7 +176,7 @@
       title: 'The Table',
       caption: 'The Table. Fairfield County Youth Forums. Launching in Stamford, 2027.',
       draw: function (ctx) {
-        text(ctx, 'THE TABLE', 400, 236, '400 178px ' + POSTER, INK);
+        text(ctx, 'The Table', 400, 240, '850 150px ' + SERIF, INK);
         ctx.fillStyle = ACC;
         rr(ctx, 130, 348, 540, 22, 6); ctx.fill();
         ctx.fillRect(172, 370, 22, 120);
@@ -226,7 +226,7 @@
     '  p += (d / dist) * 0.16 * smoothstep(0.32, 0.0, dist) * uPointerActive;',
     '  gl_Position = vec4(p.x * uFit / uAspect, p.y * uFit + uOffsetY, 0.0, 1.0);',
     '  float accent = mix(aFrom.z, aTo.z, e);',
-    '  vec3 base = aRand.w > 0.8 ? uGrn * 1.25 : uInk;',
+    '  vec3 base = aRand.w > 0.86 ? uGrn : uInk;',
     '  vColor = mix(base, uAcc, accent);',
     '  vAlpha = (0.72 + 0.28 * sin(uTime * 1.7 + aRand.w * 40.0)) * (1.0 - 0.25 * arc);',
     '  gl_PointSize = uPointSize * (0.75 + aRand.z * 0.6) * (1.0 + arc * 0.6 + accent * 0.12);',
@@ -535,8 +535,9 @@
   function fontsReady() {
     if (!document.fonts || !document.fonts.load) return Promise.resolve();
     var loads = Promise.all([
-      document.fonts.load('400 290px Anton'),
-      document.fonts.load('700 124px "Space Mono"')
+      document.fonts.load('850 240px Fraunces'),
+      document.fonts.load('italic 600 150px Fraunces'),
+      document.fonts.load('900 70px Inter')
     ]);
     return Promise.race([loads, new Promise(function (r) { setTimeout(r, 2500); })]);
   }
